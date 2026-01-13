@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>打地鼠大冒險 - 狂暴衝刺版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background: radial-gradient(circle, #bbf7d0 0%, #4ade80 100%);
+            font-family: 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+            touch-action: manipulation;
+            overflow: hidden;
+            user-select: none;
+            transition: background 0.5s ease;
+        }
+
+        /* 狂暴模式下的背景 */
+        body.frenzy-bg {
+            background: radial-gradient(circle, #fecaca 0%, #ef4444 100%);
+        }
+
+        .game-area {
+            perspective: 1000px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 20px;
+            padding: 30px;
+            background: rgba(20, 83, 45, 0.2);
+            border-radius: 40px;
+            backdrop-filter: blur(4px);
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            transition: transform 0.2s ease;
+        }
+
+        /* 最後十秒的抖動效果 */
+        .frenzy-shake {
+            animation: subtleShake 0.5s infinite;
+        }
+
+        @keyframes subtleShake {
+            0%, 100% { transform: rotate(0deg); }
+            25% { transform: rotate(0.5deg); }
+            75% { transform: rotate(-0.5deg); }
+        }
+
+        .hole {
+            position: relative;
+            aspect-ratio: 1.1;
+            background: #451a03;
+            border-radius: 50%;
+            overflow: hidden;
+            box-shadow: 
+                inset 0 15px 20px rgba(0,0,0,0.5),
+                0 5px 0 #271001;
+        }
+
+        .mole {
+            position: absolute;
+            bottom: -100%;
+            left: 15%;
+            width: 70%;
+            height: 85%;
+            background: #92400e;
+            border-radius: 50% 50% 10% 10%;
+            transition: bottom 0.1s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            cursor: pointer;
+            z-index: 2;
+        }
+
+        .mole.golden {
+            background: linear-gradient(135deg, #fcd34d 0%, #fbbf24 50%, #b45309 100%);
+            box-shadow: 0 0 20px rgba(251, 191, 36, 0.6);
+        }
+
+        .mole.up { bottom: 5%; }
+
+        .mole-face {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .eye {
+            width: 8px;
+            height: 10px;
+            background: #000;
+            border-radius: 50%;
+            position: absolute;
+            top: 30%;
+        }
+        .eye.left { left: 30%; }
+        .eye.right { right: 30%; }
+        
+        .nose {
+            width: 12px;
+            height: 8px;
+            background: #f87171;
+            border-radius: 40%;
+            margin-top: 10px;
+        }
+
+        .mole.hit {
+            transform: scale(0.9) translateY(10px);
+            opacity: 0.8;
+        }
+
+        .time-critical {
+            color: #ef4444;
+            animation: pulse 0.4s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.2); }
+            100% { transform: scale(1); }
+        }
+
+        .floating-score {
+            position: fixed;
+            pointer-events: none;
+            font-weight: 900;
+            z-index: 100;
+            animation: floatUp 0.8s ease-out forwards;
+        }
+
+        @keyframes floatUp {
+            0% { transform: translateY(0); opacity: 1; }
+            100% { transform: translateY(-80px); opacity: 0; }
+        }
+
+        /* 狂暴文字提示 */
+        #frenzy-alert {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0);
+            background: #ef4444;
+            color: white;
+            padding: 10px 30px;
+            border-radius: 50px;
+            font-weight: 900;
+            font-size: 2rem;
+            z-index: 50;
+            pointer-events: none;
+            transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        #frenzy-alert.show { transform: translate(-50%, -50%) scale(1.2); }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+
+    <div id="frenzy-alert">狂暴模式！速度加快！</div>
+
+    <div class="max-w-md w-full">
+        <div class="bg-white/90 backdrop-blur rounded-3xl p-6 shadow-2xl mb-6 flex justify-between items-center relative border-b-4 border-gray-200">
+            <div class="text-center">
+                <div class="text-xs font-bold text-gray-400 uppercase tracking-widest">Score 分數</div>
+                <div id="score" class="text-4xl font-black text-green-600">0</div>
+            </div>
+            <div class="text-center">
+                <div id="combo-display" class="text-xs font-bold text-red-500 h-4"></div>
+                <div id="time" class="text-5xl font-black text-gray-700">30</div>
+            </div>
+            <div class="text-center">
+                <div class="text-xs font-bold text-gray-400 uppercase tracking-widest">Level 等級</div>
+                <div id="level" class="text-4xl font-black text-blue-500">1</div>
+            </div>
+        </div>
+
+        <div class="game-area">
+            <div id="game-grid" class="grid"></div>
+        </div>
+
+        <div class="mt-8 text-center">
+            <button id="start-btn" class="group relative inline-flex items-center justify-center px-12 py-4 font-bold text-white transition-all duration-200 bg-green-600 rounded-full focus:outline-none shadow-xl hover:bg-green-700 active:scale-95">
+                開始挑戰
+            </button>
+        </div>
+    </div>
+
+    <div id="modal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-6">
+        <div class="bg-white rounded-[40px] p-10 max-w-sm w-full text-center shadow-2xl">
+            <div class="text-6xl mb-4">🏆</div>
+            <h2 class="text-3xl font-black text-gray-800 mb-2">挑戰結束！</h2>
+            <p id="final-score" class="text-7xl font-black text-green-600 mb-8">0</p>
+            <button onclick="startGame()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-2xl text-xl transition shadow-lg">
+                再次挑戰
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const grid = document.getElementById('game-grid');
+        const scoreBoard = document.getElementById('score');
+        const timeBoard = document.getElementById('time');
+        const levelBoard = document.getElementById('level');
+        const startBtn = document.getElementById('start-btn');
+        const modal = document.getElementById('modal');
+        const finalScoreDisplay = document.getElementById('final-score');
+        const comboDisplay = document.getElementById('combo-display');
+        const frenzyAlert = document.getElementById('frenzy-alert');
+
+        let score = 0;
+        let timeLeft = 30;
+        let level = 1;
+        let isPlaying = false;
+        let isFrenzy = false;
+        let gameTimer;
+        let moleTimer;
+        let comboCount = 0;
+        let lastHitTime = 0;
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        for (let i = 0; i < 9; i++) {
+            const hole = document.createElement('div');
+            hole.className = 'hole';
+            hole.innerHTML = `
+                <div class="mole" data-id="${i}">
+                    <div class="mole-face">
+                        <div class="eye left"></div>
+                        <div class="eye right"></div>
+                        <div class="nose"></div>
+                    </div>
+                </div>
+            `;
+            grid.appendChild(hole);
+        }
+
+        const moles = document.querySelectorAll('.mole');
+
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            if (type === 'hit') {
+                osc.frequency.setValueAtTime(isFrenzy ? 600 : 400, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(100, audioCtx.currentTime + 0.1);
+                gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.1);
+            } else if (type === 'gold') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(800, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(1200, audioCtx.currentTime + 0.15);
+                gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.15);
+            }
+        }
+
+        function peep() {
+            if (!isPlaying) return;
+
+            const mole = moles[Math.floor(Math.random() * moles.length)];
+            const isGolden = Math.random() < 0.15; // 稍微增加黃金地鼠機率
+            
+            mole.classList.remove('hit', 'golden');
+            if (isGolden) mole.classList.add('golden');
+            mole.classList.add('up');
+
+            // 計算速度：基礎速度隨等級提升，狂暴模式再減半
+            let baseSpeed = Math.max(350, 1000 - (level * 90));
+            if (isFrenzy) baseSpeed *= 0.6; // 狂暴模式下停留時間縮短
+
+            const stayTime = Math.random() * (baseSpeed * 0.4) + (baseSpeed * 0.6);
+
+            setTimeout(() => {
+                mole.classList.remove('up');
+                if (isPlaying) {
+                    const nextDelay = isFrenzy ? Math.random() * 150 : Math.random() * (800 - (level * 40));
+                    moleTimer = setTimeout(peep, nextDelay);
+                }
+            }, stayTime);
+        }
+
+        function startGame() {
+            score = 0;
+            timeLeft = 30;
+            level = 1;
+            comboCount = 0;
+            isPlaying = true;
+            isFrenzy = false;
+            
+            scoreBoard.textContent = score;
+            timeBoard.textContent = timeLeft;
+            levelBoard.textContent = level;
+            
+            timeBoard.classList.remove('time-critical');
+            document.body.classList.remove('frenzy-bg');
+            grid.classList.remove('frenzy-shake');
+            frenzyAlert.classList.remove('show');
+            
+            modal.classList.add('hidden');
+            startBtn.classList.add('invisible');
+
+            peep();
+            // 狂暴模式可以多出一隻地鼠
+            setTimeout(() => { if(isPlaying) peep(); }, 500);
+
+            gameTimer = setInterval(() => {
+                timeLeft--;
+                timeBoard.textContent = timeLeft;
+                
+                // 最後十秒邏輯
+                if (timeLeft === 10) {
+                    isFrenzy = true;
+                    document.body.classList.add('frenzy-bg');
+                    grid.classList.add('frenzy-shake');
+                    timeBoard.classList.add('time-critical');
+                    frenzyAlert.classList.add('show');
+                    setTimeout(() => frenzyAlert.classList.remove('show'), 1500);
+                }
+                
+                if (timeLeft <= 0) endGame();
+            }, 1000);
+        }
+
+        function endGame() {
+            isPlaying = false;
+            clearInterval(gameTimer);
+            clearTimeout(moleTimer);
+            moles.forEach(m => m.classList.remove('up'));
+            finalScoreDisplay.textContent = score;
+            modal.classList.remove('hidden');
+            startBtn.classList.remove('invisible');
+        }
+
+        function handleBonk(e) {
+            if (!isPlaying || this.classList.contains('hit') || !this.classList.contains('up')) return;
+
+            const now = Date.now();
+            const isGolden = this.classList.contains('golden');
+            
+            if (now - lastHitTime < 800) {
+                comboCount++;
+            } else {
+                comboCount = 0;
+            }
+            lastHitTime = now;
+
+            let basePoint = isGolden ? 30 : 10;
+            let comboBonus = Math.floor(comboCount / 2) * 5;
+            // 狂暴模式分數加倍
+            let totalGain = (basePoint + comboBonus) * (isFrenzy ? 2 : 1);
+            
+            score += totalGain;
+            scoreBoard.textContent = score;
+            
+            this.classList.add('hit');
+            this.classList.remove('up');
+            
+            if (comboCount > 1) {
+                comboDisplay.textContent = `COMBO X${comboCount}!`;
+                setTimeout(() => { if(Date.now() - lastHitTime >= 800) comboDisplay.textContent = ''; }, 800);
+            }
+
+            const rect = this.getBoundingClientRect();
+            createFloatingScore(rect.left + rect.width/2, rect.top, totalGain, isGolden);
+            playSound(isGolden ? 'gold' : 'hit');
+            updateLevel();
+        }
+
+        function createFloatingScore(x, y, points, gold) {
+            const el = document.createElement('div');
+            el.className = 'floating-score';
+            el.style.left = `${x}px`;
+            el.style.top = `${y}px`;
+            el.style.color = isFrenzy ? '#ffffff' : (gold ? '#fbbf24' : '#16a34a');
+            el.style.fontSize = gold || isFrenzy ? '2.5rem' : '1.5rem';
+            el.style.textShadow = isFrenzy ? '0 0 10px #ff0000' : 'none';
+            el.textContent = `+${points}`;
+            document.body.appendChild(el);
+            setTimeout(() => el.remove(), 800);
+        }
+
+        function updateLevel() {
+            const newLevel = Math.floor(score / 200) + 1;
+            if (newLevel > level) {
+                level = newLevel;
+                levelBoard.textContent = level;
+            }
+        }
+
+        moles.forEach(mole => {
+            mole.addEventListener('mousedown', handleBonk);
+            mole.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                handleBonk.call(mole);
+            });
+        });
+
+        startBtn.addEventListener('click', startGame);
+    </script>
+</body>
+</html>
